@@ -42,3 +42,7 @@ def upload(key: str, data: BinaryIO, content_type: str) -> None:
         config.MINIO_BUCKET, key, data, length=-1,
         part_size=PART_SIZE, content_type=content_type,
     )
+
+
+def download(key: str, path: str) -> None:
+    client.fget_object(config.MINIO_BUCKET, key, path)

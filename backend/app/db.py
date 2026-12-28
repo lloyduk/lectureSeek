@@ -67,3 +67,77 @@ def mark_failed(lecture_id: UUID, error: str) -> None:
             "UPDATE lectures SET status = 'failed', error = %s, updated_at = now() WHERE id = %s",
             (error, lecture_id),
         )
+
+
+# The functions below are used by the workers. Messages can arrive twice or late, so
+# every UPDATE names the state it expects and changes nothing if the job has moved on.
+
+def claim(lecture_id: UUID, stage: str, previous_stage: str | None) -> tuple[str, dict | None]:
+    """Decide what a message for `stage` means for this job.
+
+    "work"    - do the stage (the job is now "processing")
+    "publish" - the result is already saved, only the next stage's message is missing
+    "skip"    - finished, failed or unknown job: nothing to do
+    """
+    with connection() as conn:
+        lecture = conn.execute(
+            "SELECT * FROM lectures WHERE id = %s FOR UPDATE", (lecture_id,)
+        ).fetchone()
+        if lecture is None:
+            return "skip", None
+
+        state = (lecture["stage"], lecture["status"])
+        if state == (stage, "done"):
+            return "publish", lecture
+        # The previous worker publishes our message just before it advances the row,
+        # so we may get here first. In that case we advance the row ourselves.
+        if state not in ((stage, "queued"), (stage, "processing"), (previous_stage, "done")):
+            return "skip", lecture
+
+        attempts = lecture["attempts"] + 1 if lecture["stage"] == stage else 1
+        lecture = conn.execute(
+            """
+            UPDATE lectures
+            SET stage = %s, status = 'processing', attempts = %s, updated_at = now()
+            WHERE id = %s RETURNING *
+            """,
+            (stage, attempts, lecture_id),
+        ).fetchone()
+        return "work", lecture
+
+
+def _update_if(lecture_id: UUID, stage: str, status: str, changes: str, params: tuple = ()) -> bool:
+    """Apply `changes` only if the job is still at this stage and status."""
+    with connection() as conn:
+        cursor = conn.execute(
+            f"UPDATE lectures SET {changes}, updated_at = now() "
+            "WHERE id = %s AND stage = %s AND status = %s",
+            (*params, lecture_id, stage, status),
+        )
+        return cursor.rowcount == 1
+
+
+def finish_stage(lecture_id: UUID, stage: str) -> bool:
+    return _update_if(lecture_id, stage, "processing", "status = 'done', error = NULL")
+
+
+def advance(lecture_id: UUID, stage: str, next_stage: str) -> bool:
+    return _update_if(lecture_id, stage, "done",
+                      "stage = %s, status = 'queued', attempts = 0", (next_stage,))
+
+
+def requeue(lecture_id: UUID, stage: str, error: str) -> bool:
+    return _update_if(lecture_id, stage, "processing", "status = 'queued', error = %s", (error,))
+
+
+def fail_stage(lecture_id: UUID, stage: str, error: str) -> bool:
+    """Fail the job, unless it already failed or has moved past this stage."""
+    with connection() as conn:
+        cursor = conn.execute(
+            """
+            UPDATE lectures SET status = 'failed', error = %s, updated_at = now()
+            WHERE id = %s AND stage = %s AND status <> 'failed'
+            """,
+            (error, lecture_id, stage),
+        )
+        return cursor.rowcount == 1

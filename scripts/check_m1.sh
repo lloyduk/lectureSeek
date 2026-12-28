@@ -3,9 +3,9 @@
 #   docker compose up -d --build && bash scripts/check_m1.sh
 set -euo pipefail
 
-API=http://localhost:8000
+API=http://127.0.0.1:8000
 TMP=$(mktemp -d)
-trap 'rm -rf "$TMP"' EXIT
+trap 'rm -rf "$TMP"; docker compose start audio-worker' EXIT
 # On Git Bash, use a C:/... path: Windows curl cannot read /tmp/... in "file=@path".
 if command -v cygpath >/dev/null; then TMP=$(cygpath -m "$TMP"); fi
 
@@ -18,6 +18,10 @@ from app import rabbit
 with rabbit.connect() as c:
     print(c.channel().queue_declare("audio", passive=True).method.message_count)' | tr -d '\r'
 }
+
+echo "== Pausing the audio worker, so jobs stay in the queue where we can count them"
+docker compose stop audio-worker
+echo
 
 echo "== Waiting for the API to be ready"
 for _ in $(seq 1 60); do

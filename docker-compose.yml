@@ -6,6 +6,8 @@ name: lectureseek
 
 x-backend: &backend
   build: ./backend
+  # A tiny init as PID 1, so "docker compose stop" ends Python at once.
+  init: true
   env_file: .env
   restart: unless-stopped
   depends_on:
@@ -42,7 +44,7 @@ services:
     volumes:
       - rabbitdata:/var/lib/rabbitmq
     ports:
-      - "15672:15672" # management UI
+      - "127.0.0.1:15672:15672" # management UI
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
       interval: 5s
@@ -62,7 +64,16 @@ services:
     <<: *backend
     command: ["uvicorn", "app.api:app", "--host", "0.0.0.0", "--port", "8000"]
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
+
+  audio-worker:
+    <<: *backend
+    command: ["python", "-m", "app.audio"]
+
+  # Separate from the workers: it must survive the files that kill them.
+  deadletter:
+    <<: *backend
+    command: ["python", "-m", "app.deadletter"]
 
 volumes:
   pgdata:

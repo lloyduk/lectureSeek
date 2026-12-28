@@ -6,12 +6,14 @@ CREATE TABLE IF NOT EXISTS lectures (
     content_type text        NOT NULL,
     object_key   text        NOT NULL,
     size_bytes   bigint      NOT NULL,
-    -- Which pipeline step the job is on, and how that step is going.
+    -- Which pipeline step the job is on, and how that step is going. The whole job is
+    -- finished only at stage 'done'. 'done' at an earlier stage means: result saved,
+    -- message for the next stage not confirmed yet.
     stage        text        NOT NULL DEFAULT 'audio'
                  CHECK (stage IN ('audio', 'transcribe', 'index', 'done')),
     status       text        NOT NULL DEFAULT 'queued'
                  CHECK (status IN ('queued', 'processing', 'done', 'failed')),
-    -- Attempts made at the current stage (reset when the job moves on).
+    -- Times a worker started the current stage (reset when the job moves on).
     attempts     integer     NOT NULL DEFAULT 0,
     error        text,
     created_at   timestamptz NOT NULL DEFAULT now(),
