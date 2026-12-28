@@ -2,7 +2,7 @@
 
 import logging
 import time
-from typing import BinaryIO
+from typing import BinaryIO, Iterator
 
 from minio import Minio
 
@@ -46,3 +46,17 @@ def upload(key: str, data: BinaryIO, content_type: str) -> None:
 
 def download(key: str, path: str) -> None:
     client.fget_object(config.MINIO_BUCKET, key, path)
+
+
+def size(key: str) -> int:
+    return client.stat_object(config.MINIO_BUCKET, key).size
+
+
+def read(key: str, offset: int, length: int) -> Iterator[bytes]:
+    """Stream part of a file without loading it into memory."""
+    response = client.get_object(config.MINIO_BUCKET, key, offset=offset, length=length)
+    try:
+        yield from response.stream(256 * 1024)
+    finally:  # also when the listener jumps elsewhere and the browser hangs up
+        response.close()
+        response.release_conn()

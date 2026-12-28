@@ -5,10 +5,13 @@ import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Query, Response, UploadFile
+from fastapi import FastAPI, Header, HTTPException, Query, Response, UploadFile
+from fastapi.responses import StreamingResponse
+from minio.error import S3Error
 
-from app import db, embeddings, rabbit, storage
+from app import audio, db, embeddings, rabbit, storage
 from app import search as search_engine
+from app.ranges import RangeNotSatisfiable, parse_range
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("api")
@@ -65,6 +68,48 @@ def create_lecture(file: UploadFile, response: Response):
 
     response.headers["Location"] = f"/lectures/{lecture_id}"
     return {"id": str(lecture_id)}
+
+
+@app.get("/lectures")
+def list_lectures():
+    return db.list_lectures()
+
+
+@app.get("/lectures/{lecture_id}/media")
+def get_media(lecture_id: uuid.UUID, range_header: str | None = Header(None, alias="Range")):
+    """The recording, for a player. Supports range requests, so it can jump anywhere.
+
+    Videos are sent as uploaded. For audio it is the playback copy made by the audio stage.
+    """
+    lecture = db.get_lecture_file(lecture_id)
+    if lecture is None:
+        raise HTTPException(404, "Lecture not found.")
+    if audio.is_video(lecture):
+        key, content_type = lecture["object_key"], lecture["content_type"]
+    else:
+        key, content_type = audio.playback_key(lecture_id), "audio/mp4"
+
+    try:
+        size = storage.size(key)
+    except S3Error as exc:
+        if exc.code != "NoSuchKey":
+            raise
+        raise HTTPException(404, "The recording is missing or has not been prepared yet.")
+
+    headers = {"Accept-Ranges": "bytes", "X-Content-Type-Options": "nosniff"}
+    try:
+        wanted = parse_range(range_header, size)
+    except RangeNotSatisfiable:
+        raise HTTPException(416, "That part of the file does not exist.",
+                            headers={"Content-Range": f"bytes */{size}"})
+    first, last = wanted or (0, size - 1)
+    length = last - first + 1
+    headers["Content-Length"] = str(length)
+    if wanted:
+        headers["Content-Range"] = f"bytes {first}-{last}/{size}"
+    body = storage.read(key, first, length) if length else iter(())
+    return StreamingResponse(body, status_code=206 if wanted else 200, headers=headers,
+                             media_type=content_type)
 
 
 @app.get("/lectures/{lecture_id}")

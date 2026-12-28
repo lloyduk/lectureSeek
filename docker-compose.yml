@@ -108,6 +108,15 @@ services:
       - ./evaluation:/app/evaluation:ro
     command: ["python", "scripts/evaluate_search.py"]
 
+  # The page people open: http://localhost:3000
+  web:
+    build: ./frontend
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "127.0.0.1:3000:80"
+
 volumes:
   pgdata:
   rabbitdata:

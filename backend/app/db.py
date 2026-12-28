@@ -63,6 +63,26 @@ def get_lecture(lecture_id: UUID) -> dict | None:
         ).fetchone()
 
 
+def list_lectures(limit: int = 100) -> list[dict]:
+    """The newest lectures first."""
+    with connection() as conn:
+        return conn.execute(
+            """
+            SELECT id, filename, content_type, stage, status, attempts, transcribed_percent, error,
+                   created_at, updated_at
+            FROM lectures ORDER BY created_at DESC LIMIT %s
+            """,
+            (limit,),
+        ).fetchall()
+
+
+def get_lecture_file(lecture_id: UUID) -> dict | None:
+    with connection() as conn:
+        return conn.execute(
+            "SELECT object_key, content_type FROM lectures WHERE id = %s", (lecture_id,)
+        ).fetchone()
+
+
 def mark_failed(lecture_id: UUID, error: str) -> None:
     with connection() as conn:
         conn.execute(
@@ -209,7 +229,8 @@ def search_by_meaning(query_vector: str, lecture_id: UUID | None, limit: int) ->
     with connection() as conn:
         return conn.execute(
             """
-            SELECT c.lecture_id, c.position, l.filename, c.start_seconds, c.end_seconds, c.text,
+            SELECT c.lecture_id, c.position, l.filename, l.content_type,
+                   c.start_seconds, c.end_seconds, c.text,
                    1 - (c.embedding <=> %(vector)s::vector) AS score
             FROM chunks c JOIN lectures l ON l.id = c.lecture_id
             WHERE %(lecture)s::uuid IS NULL OR c.lecture_id = %(lecture)s::uuid
@@ -232,7 +253,8 @@ def search_by_words(query: str, lecture_id: UUID | None, limit: int) -> list[dic
             WITH query AS (
                 SELECT replace(plainto_tsquery('english', %(query)s)::text, '&', '|')::tsquery AS words
             )
-            SELECT c.lecture_id, c.position, l.filename, c.start_seconds, c.end_seconds, c.text,
+            SELECT c.lecture_id, c.position, l.filename, l.content_type,
+                   c.start_seconds, c.end_seconds, c.text,
                    ts_rank(c.words, query.words) AS score
             FROM chunks c JOIN lectures l ON l.id = c.lecture_id, query
             WHERE c.words @@ query.words

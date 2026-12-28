@@ -10,7 +10,7 @@ Run with `bash scripts/download_samples.sh && bash scripts/benchmark.sh`.
 |---|---|
 | Audio length | 2892.1 s (48 min 12 s), of which 2834.6 s was kept as speech |
 | Transcription time | 601.6 s (10 min 2 s): 0.21 s per second of audio |
-| Audio stage before it (MP3 to FLAC) | 4.5 s |
+| Audio stage before it (MP3 to FLAC) | 4.5 s; 23.3 s since it also makes the M4A copy for the player |
 | Peak memory, worker process | 3345 MiB (resident) |
 | Peak memory, whole container | 3284 MiB (cgroup) |
 | Result | 885 segments, 7774 words, language detected: English |
@@ -42,29 +42,46 @@ Run with `docker compose run --rm --build evaluate`. The two sample lectures, 20
 `GET /search` uses hybrid: the top 20 of semantic and the top 20 of keyword search, combined
 with reciprocal rank fusion (k = 60, the standard value).
 
-**Hybrid did not help on the questions measured so far. Keyword search alone is the best.**
+**Decision: hybrid stays the default.** The rule was set before the run: switch to keyword if it
+got more first places than hybrid on 20 new questions. It got fewer (7 against 11).
 
-Questions 1-7:
+### 20 AI-written questions (`evaluation/questions_ai.toml`)
+
+Run once, on 2026-12-28, after the questions were committed (`3ed0af0`).
 
 | | Right moment first | In the top 5 | Median time | 95th percentile |
 |---|---|---|---|---|
-| Semantic | 3/7 (43%) | 6/7 (86%) | 21.6 ms | 27.8 ms |
-| Keyword | 6/7 (86%) | 7/7 (100%) | 1.9 ms | 3.1 ms |
-| Hybrid | 3/7 (43%) | 6/7 (86%) | 23.2 ms | 30.9 ms |
+| Semantic | 14/20 (70%) | 19/20 (95%) | 24.4 ms | 42.7 ms |
+| Keyword | 7/20 (35%) | 12/20 (60%) | 1.6 ms | 3.1 ms |
+| Hybrid | 11/20 (55%) | 17/20 (85%) | 26.4 ms | 46.6 ms |
 
-New questions (8 and up): **not measured yet**, they were not in the file.
+### 7 questions by the project owner (`evaluation/questions.toml`)
 
-How to read this:
+| | Right moment first | In the top 5 | Median time | 95th percentile |
+|---|---|---|---|---|
+| Semantic | 3/7 (43%) | 6/7 (86%) | 20.8 ms | 29.9 ms |
+| Keyword | 6/7 (86%) | 7/7 (100%) | 1.5 ms | 3.9 ms |
+| Hybrid | 3/7 (43%) | 6/7 (86%) | 21.5 ms | 41.1 ms |
 
-- Hybrid was added because of questions 1-7, so they cannot judge it fairly. The new questions
-  can. Nothing (k, chunk size, the number of candidates, the tie rule) was tuned to any question.
-- Seven questions are very few: one question moves a result by 14 percentage points.
-- For questions 1 and 3 the right chunk was 2nd in semantic and 1st in keyword, and another
-  chunk was the other way round. That is an exact tie. Our rule, chosen before the first run,
-  puts the semantic result first. The opposite rule would have given hybrid 5/7, still below
-  keyword.
-- For question 7 the right chunk was 12th in semantic and 3rd in keyword, which made it 6th.
-- Times are for one search at a time inside Python, without HTTP.
+### What this does and does not show
+
+- **The two sets disagree.** Keyword is best on the owner's questions, semantic is best on the
+  AI-written ones. Hybrid is never the best, and never the worst on its own. It is a compromise.
+- **The instructions favour semantic search.** The AI was told to avoid the speaker's words, and
+  matching words is all keyword search can do. Real people often do remember the words, as the
+  owner's questions show.
+- **An AI is not a student.** It read the full transcript just before writing, so its questions
+  are more precise than what somebody remembers a week later. It also read the transcript, not
+  the audio, so it shares the transcript's mistakes.
+- **The set is small.** 20 questions, 2 lectures, 2 speakers. One question is worth 5 points,
+  and the gap between hybrid and keyword is 4 questions.
+- Expected time ranges were checked for format and position, not by a person listening.
+- Nothing (k, chunk size, number of candidates, tie rule) was tuned to either set.
+
+How the questions were kept independent: a first set was thrown away unread, before any search,
+because its writer turned out to know the earlier results. The set used here came from a
+separate Claude process with no tools, given only the transcripts and the writing instructions.
+Asked separately, a process started the same way listed nothing about this project or its search.
 
 ## Keyword search: store the parsed words
 

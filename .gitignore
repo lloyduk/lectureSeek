@@ -10,6 +10,8 @@ __pycache__/
 # Frontend
 node_modules/
 dist/
+test-results/
+playwright-report/
 
 # Media files never go in git
 *.mp3
