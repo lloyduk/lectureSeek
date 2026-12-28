@@ -1,0 +1,19 @@
+-- Applied at startup. Every statement is idempotent so it is safe to run many times.
+
+CREATE TABLE IF NOT EXISTS lectures (
+    id           uuid PRIMARY KEY,
+    filename     text        NOT NULL,
+    content_type text        NOT NULL,
+    object_key   text        NOT NULL,
+    size_bytes   bigint      NOT NULL,
+    -- Which pipeline step the job is on, and how that step is going.
+    stage        text        NOT NULL DEFAULT 'audio'
+                 CHECK (stage IN ('audio', 'transcribe', 'index', 'done')),
+    status       text        NOT NULL DEFAULT 'queued'
+                 CHECK (status IN ('queued', 'processing', 'done', 'failed')),
+    -- Attempts made at the current stage (reset when the job moves on).
+    attempts     integer     NOT NULL DEFAULT 0,
+    error        text,
+    created_at   timestamptz NOT NULL DEFAULT now(),
+    updated_at   timestamptz NOT NULL DEFAULT now()
+);
