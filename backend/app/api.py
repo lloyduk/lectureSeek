@@ -8,6 +8,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Query, Response, UploadFile
 
 from app import db, embeddings, rabbit, storage
+from app import search as search_engine
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("api")
@@ -78,11 +79,11 @@ def get_lecture(lecture_id: uuid.UUID):
 def search(
     q: str = Query("", max_length=500),
     lecture: uuid.UUID | None = None,
-    limit: int = Query(5, ge=1, le=50),
+    limit: int = Query(5, ge=1, le=search_engine.CANDIDATES),
 ):
-    q = q.strip()
+    q = q.replace("\0", " ").strip()  # Postgres cannot take a zero byte
     if not q:
         raise HTTPException(400, "Type something to search for, for example /search?q=interest+rates")
     if lecture is not None and db.get_lecture(lecture) is None:
         raise HTTPException(404, "Lecture not found.")
-    return {"query": q, "results": db.search_chunks(embeddings.embed_query(q), lecture, limit)}
+    return {"query": q, "results": search_engine.hybrid(q, lecture, limit)}

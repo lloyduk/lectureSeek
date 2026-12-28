@@ -36,17 +36,46 @@ The same 120 seconds of that lecture, run one after the other in this order:
 | 10 | 136.7 s |
 | 4 (again) | 31.7 s |
 
-## Search
+## Search quality: semantic, keyword and hybrid
 
-207 real chunks from the two sample lectures (105 and 102). Two example questions, each
-asked 20 times, one at a time (`docker compose run --rm --build evaluate`):
+Run with `docker compose run --rm --build evaluate`. The two sample lectures, 207 chunks.
+`GET /search` uses hybrid: the top 20 of semantic and the top 20 of keyword search, combined
+with reciprocal rank fusion (k = 60, the standard value).
 
-| | Median | 95th percentile |
+**Hybrid did not help on the questions measured so far. Keyword search alone is the best.**
+
+Questions 1-7:
+
+| | Right moment first | In the top 5 | Median time | 95th percentile |
+|---|---|---|---|---|
+| Semantic | 3/7 (43%) | 6/7 (86%) | 21.6 ms | 27.8 ms |
+| Keyword | 6/7 (86%) | 7/7 (100%) | 1.9 ms | 3.1 ms |
+| Hybrid | 3/7 (43%) | 6/7 (86%) | 23.2 ms | 30.9 ms |
+
+New questions (8 and up): **not measured yet**, they were not in the file.
+
+How to read this:
+
+- Hybrid was added because of questions 1-7, so they cannot judge it fairly. The new questions
+  can. Nothing (k, chunk size, the number of candidates, the tie rule) was tuned to any question.
+- Seven questions are very few: one question moves a result by 14 percentage points.
+- For questions 1 and 3 the right chunk was 2nd in semantic and 1st in keyword, and another
+  chunk was the other way round. That is an exact tie. Our rule, chosen before the first run,
+  puts the semantic result first. The opposite rule would have given hybrid 5/7, still below
+  keyword.
+- For question 7 the right chunk was 12th in semantic and 3rd in keyword, which made it 6th.
+- Times are for one search at a time inside Python, without HTTP.
+
+## Keyword search: store the parsed words
+
+Postgres first parsed every chunk's text again for each search. Storing the result in a column
+gives the same ranking formula the same input. Real chunk texts, repeated to fill the table,
+two runs each (one for 207 stored):
+
+| Chunks | Parsed on every search | Stored |
 |---|---|---|
-| Our search: whole HTTP request, including embedding the question | 27.3 ms | 39.2 ms |
-| Postgres keyword search: database query only | 22.7 ms | 31.1 ms |
-
-Two questions are far too few to judge which search finds better results.
+| 207 | 10.9 and 10.4 ms | 2.3 ms |
+| 10,143 | 302 and 320 ms | 4.3 and 3.9 ms |
 
 ## Does vector search need an index?
 

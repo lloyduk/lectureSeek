@@ -60,7 +60,7 @@ for id in "$ENGINEERING" "$HISTORY"; do
        FROM chunks c JOIN lectures l ON l.id = c.lecture_id WHERE l.id = '$id' GROUP BY filename"
 done
 
-echo "== 1. Unit tests: chunking"
+echo "== 1. Unit tests: chunking and rank fusion"
 docker compose run --rm -T --no-deps index-worker pytest -q tests 2>&1 | grep -v ' Container '
 
 echo
@@ -125,14 +125,14 @@ echo
 delete_test_jobs  # the copies would show up in the search results below
 
 echo
-echo "== 7. Search picks the right lecture"
+echo "== 7. Hybrid search picks the right lecture"
 check_first() {  # QUESTION EXPECTED_FILE
   search --data-urlencode "q=$1" -d limit=3 > "$TMP/out"
   echo "q: $1"
   docker compose exec -T api python -c 'import json, sys
 for r in json.loads(sys.stdin.readline())["results"]:
     minutes, seconds = divmod(int(r["start_seconds"]), 60)
-    print("   %.3f  %-15s %2d:%02d  %s..." % (r["score"], r["filename"], minutes, seconds, r["text"][:70]))' < "$TMP/out"
+    print("   %.4f  %-15s %2d:%02d  %s..." % (r["score"], r["filename"], minutes, seconds, r["text"][:70]))' < "$TMP/out"
   grep -oE '"filename":"[^"]*"' "$TMP/out" | head -1 | grep -q "$2" || fail "expected $2 first"
 }
 check_first "How do interest rates change the cost of a construction project?" engineering.mp3
@@ -142,7 +142,7 @@ check_first "trade unions and workers' rights after the First World War" history
 
 echo
 echo "== 8. Filter, limit and bad input"
-search --data-urlencode "q=International Labour Organization" -d "lecture=$ENGINEERING" -d limit=50 > "$TMP/out"
+search --data-urlencode "q=International Labour Organization" -d "lecture=$ENGINEERING" -d limit=20 > "$TMP/out"
 grep -oE '"filename":"[^"]*"' "$TMP/out" | sort | uniq -c
 grep -q history.mp3 "$TMP/out" && fail "the lecture filter leaked"
 [ "$(search -d q=money -d limit=2 | grep -oE '"score"' | wc -l)" = 2 ] || fail "limit was ignored"
@@ -155,8 +155,15 @@ expect 400
 expect 400 -d q=
 expect 400 --data-urlencode "q=   "
 expect 422 -d q=money -d limit=0
+expect 422 -d q=money -d limit=21
 expect 422 -d q=money -d lecture=nonsense
 expect 404 -d q=money -d lecture=00000000-0000-0000-0000-000000000000
+# Odd but valid: only stop words (keyword search finds nothing), and characters that mean
+# something to Postgres text search or cannot be stored.
+expect 200 --data-urlencode "q=what is the"
+grep -q '"score"' "$TMP/out" || fail "semantic results should still be returned"
+expect 200 --data-urlencode "q=cost & | ! ( ' \\ :* <->"
+expect 200 -d "q=money%00cost"
 
 echo
 echo "ALL MILESTONE 4 CHECKS PASSED"

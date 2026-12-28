@@ -13,13 +13,43 @@
 # These two are only examples. Replace them with your own.
 
 [[question]]
-question = "Why is a much bigger popcorn only slightly more expensive?"
+question = "what is one of Iceland's biggest exports?"
 lecture = "engineering.mp3"
-start = "13:42"
-end = "14:10"
+start = "10:40"
+end = "10:50"
 
 [[question]]
-question = "Where do the materials in a pair of jeans come from?"
+question = "How much percent of power generated is used by their population in Iceland?"
+lecture = "engineering.mp3"
+start = "11:00"
+end = "11:10"
+
+[[question]]
+question = "what is fixed cost and give an example?"
+lecture = "engineering.mp3"
+start = "12:32"
+end = "12:45"
+
+[[question]]
+question = "what is the reason you won't give me a 100 bucks now to be paid back in a year?"
+lecture = "engineering.mp3"
+start = "28:40"
+end = "29:00"
+
+[[question]]
+question = "what can you say about the jobs created in the south?"
 lecture = "history.mp3"
-start = "1:20"
-end = "1:48"
+start = "4:35"
+end = "4:50"
+
+[[question]]
+question = "what's the percent of migration across borders?"
+lecture = "history.mp3"
+start = "6:20"
+end = "6:40"
+
+[[question]]
+question = "what do you have to say about the contingency of workers?"
+lecture = "history.mp3"
+start = "7:26"
+end = "7:35"

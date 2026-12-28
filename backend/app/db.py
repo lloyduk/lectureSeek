@@ -204,12 +204,12 @@ def replace_chunks(conn, lecture_id: UUID, chunks: list, vectors: list[str]) -> 
         )
 
 
-def search_chunks(query_vector: str, lecture_id: UUID | None, limit: int) -> list[dict]:
-    """The chunks closest in meaning. Score is cosine similarity: higher is better, 1 is the most."""
+def search_by_meaning(query_vector: str, lecture_id: UUID | None, limit: int) -> list[dict]:
+    """The chunks closest in meaning. Score is cosine similarity: 1 is the most."""
     with connection() as conn:
         return conn.execute(
             """
-            SELECT c.lecture_id, l.filename, c.start_seconds, c.end_seconds, c.text,
+            SELECT c.lecture_id, c.position, l.filename, c.start_seconds, c.end_seconds, c.text,
                    1 - (c.embedding <=> %(vector)s::vector) AS score
             FROM chunks c JOIN lectures l ON l.id = c.lecture_id
             WHERE %(lecture)s::uuid IS NULL OR c.lecture_id = %(lecture)s::uuid
@@ -217,4 +217,28 @@ def search_chunks(query_vector: str, lecture_id: UUID | None, limit: int) -> lis
             LIMIT %(limit)s
             """,
             {"vector": query_vector, "lecture": lecture_id, "limit": limit},
+        ).fetchall()
+
+
+def search_by_words(query: str, lecture_id: UUID | None, limit: int) -> list[dict]:
+    """Postgres full-text search with its normal English settings.
+
+    The words are joined with OR. The default, AND, needs one chunk to contain every word of
+    the question, which almost never happens.
+    """
+    with connection() as conn:
+        return conn.execute(
+            """
+            WITH query AS (
+                SELECT replace(plainto_tsquery('english', %(query)s)::text, '&', '|')::tsquery AS words
+            )
+            SELECT c.lecture_id, c.position, l.filename, c.start_seconds, c.end_seconds, c.text,
+                   ts_rank(c.words, query.words) AS score
+            FROM chunks c JOIN lectures l ON l.id = c.lecture_id, query
+            WHERE c.words @@ query.words
+              AND (%(lecture)s::uuid IS NULL OR c.lecture_id = %(lecture)s::uuid)
+            ORDER BY score DESC, l.filename, c.position
+            LIMIT %(limit)s
+            """,
+            {"query": query, "lecture": lecture_id, "limit": limit},
         ).fetchall()

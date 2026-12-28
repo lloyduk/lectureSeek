@@ -1,4 +1,4 @@
-"""How often does search find the right moment? Compares our search with keyword search.
+"""How often does search find the right moment? Compares semantic, keyword and hybrid search.
 
 Run from the repo root:   docker compose run --rm --build evaluate
 
@@ -6,45 +6,21 @@ Reads evaluation/questions.toml. A result counts as right if it comes from the e
 lecture and overlaps the expected time range.
 """
 
-import json
 import statistics
 import sys
 import time
 import tomllib
-import urllib.parse
-import urllib.request
 
-from app import db
+from app import db, search
 
 QUESTIONS_FILE = "evaluation/questions.toml"
-SEARCH_URL = "http://api:8000/search"
+SEARCHES = {"semantic": search.semantic, "keyword": search.keyword, "hybrid": search.hybrid}
 TOP = 5
 REPEATS = 20  # each question is timed this many times
 
-# Postgres full-text search with its normal English settings. The words are joined with OR:
-# the default, AND, needs one chunk to contain every word of the question, which almost
-# never happens, so it would be too easy to beat.
-KEYWORD_SQL = """
-    WITH query AS (
-        SELECT replace(plainto_tsquery('english', %s)::text, '&', '|')::tsquery AS words
-    )
-    SELECT l.filename, c.start_seconds, c.end_seconds, c.text
-    FROM chunks c JOIN lectures l ON l.id = c.lecture_id, query
-    WHERE to_tsvector('english', c.text) @@ query.words
-    ORDER BY ts_rank(to_tsvector('english', c.text), query.words) DESC, l.filename, c.position
-    LIMIT %s
-"""
-
-
-def our_search(question: str) -> list[dict]:
-    parameters = urllib.parse.urlencode({"q": question, "limit": TOP})
-    with urllib.request.urlopen(f"{SEARCH_URL}?{parameters}", timeout=30) as response:
-        return json.load(response)["results"]
-
-
-def keyword_search(question: str) -> list[dict]:
-    with db.connection() as conn:
-        return conn.execute(KEYWORD_SQL, (question, TOP)).fetchall()
+# Hybrid search was added because of how the first 7 questions turned out, so they cannot
+# judge it fairly. Questions after them were written before anyone saw hybrid results.
+FIRST_SET = 7
 
 
 def seconds(text: str) -> int:
@@ -97,38 +73,50 @@ def rank_of_right_moment(results: list[dict], item: dict) -> int | None:
 
 def main() -> None:
     questions = load_questions()
-    searches = {"our search": our_search, "keyword search": keyword_search}
-    ranks = {name: [] for name in searches}
-    times = {name: [] for name in searches}
+    search.semantic("warm up")  # loads the model and opens the database connection
+    rows = []  # one per question: {search name: (rank, times)}
 
     for number, item in enumerate(questions, 1):
         print(f"{number}. {item['question']}")
         print(f"   expected: {item['lecture']} {clock(item['from'])}-{clock(item['to'])}")
-        for name, search in searches.items():
-            search(item["question"])  # not timed: the first call opens connections
+        row = {}
+        for name, run in SEARCHES.items():
+            times = []
             for _ in range(REPEATS):
                 started = time.perf_counter()
-                results = search(item["question"])
-                times[name].append((time.perf_counter() - started) * 1000)
+                results = run(item["question"], limit=TOP)
+                times.append((time.perf_counter() - started) * 1000)
             rank = rank_of_right_moment(results, item)
-            ranks[name].append(rank)
+            row[name] = (rank, times)
             first = (f"{results[0]['filename']} {clock(results[0]['start_seconds'])}"
                      if results else "no results")
-            print(f"   {name:<15} right moment at rank: {rank or f'not in top {TOP}':<12} (first: {first})")
+            print(f"   {name:<9} right moment at rank: {rank or f'not in top {TOP}':<12} (first: {first})")
+        rows.append(row)
 
-    total = len(questions)
-    print(f"\n{'':<16}{'top 1':>14}{f'top {TOP}':>14}{'median':>12}{'95th pct':>12}")
-    for name in searches:
-        top1 = sum(rank == 1 for rank in ranks[name])
-        top5 = sum(rank is not None for rank in ranks[name])
-        p95 = statistics.quantiles(times[name], n=20, method="inclusive")[-1]
-        print(f"{name:<16}{f'{top1}/{total} ({top1 / total:.0%})':>14}"
-              f"{f'{top5}/{total} ({top5 / total:.0%})':>14}"
-              f"{statistics.median(times[name]):>9.1f} ms{p95:>9.1f} ms")
-    print(f"\nLatency: {len(times['our search'])} timed searches each, one at a time. Ours is the "
-          "whole HTTP request,\nincluding embedding the question; keyword is the database query only.")
+    summarise(f"Questions 1-{FIRST_SET} (the ones that led to hybrid search)", rows[:FIRST_SET])
+    summarise(f"Questions {FIRST_SET + 1} and up (new)", rows[FIRST_SET:])
+    print("\nLatency: one search at a time, measured inside Python without HTTP. Semantic and hybrid "
+          "include\nembedding the question.")
+
+
+def summarise(title: str, rows: list[dict]) -> None:
+    total = len(rows)
+    print(f"\n{title}: {total} question(s)")
+    if not rows:
+        print("  none in the file")
+        return
+    print(f"  {'':<10}{'top 1':>12}{f'top {TOP}':>13}{'median':>12}{'95th pct':>12}")
+    for name in SEARCHES:
+        ranks = [row[name][0] for row in rows]
+        times = [ms for row in rows for ms in row[name][1]]
+        top1 = sum(rank == 1 for rank in ranks)
+        top5 = sum(rank is not None for rank in ranks)
+        p95 = statistics.quantiles(times, n=20, method="inclusive")[-1]
+        print(f"  {name:<10}{f'{top1}/{total} ({top1 / total:.0%})':>12}"
+              f"{f'{top5}/{total} ({top5 / total:.0%})':>13}"
+              f"{statistics.median(times):>9.1f} ms{p95:>9.1f} ms")
     if total < 20:
-        print(f"Only {total} question(s): too few to say which search is better.")
+        print(f"  {total} questions are too few to be sure: one question moves a result by {1 / total:.0%}.")
 
 
 if __name__ == "__main__":

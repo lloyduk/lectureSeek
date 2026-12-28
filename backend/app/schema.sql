@@ -45,3 +45,8 @@ CREATE TABLE IF NOT EXISTS chunks (
     embedding     vector(384)      NOT NULL,  -- the size bge-small-en-v1.5 produces
     PRIMARY KEY (lecture_id, position)
 );
+
+-- The chunk's words, parsed once when it is saved. Keyword search would otherwise parse every
+-- chunk again for each search (75x slower at 10,000 chunks, see docs/benchmarks.md).
+ALTER TABLE chunks ADD COLUMN IF NOT EXISTS
+    words tsvector GENERATED ALWAYS AS (to_tsvector('english', text)) STORED;
