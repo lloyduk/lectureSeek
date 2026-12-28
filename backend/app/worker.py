@@ -1,8 +1,10 @@
 """The message loop shared by all stage workers. A stage only supplies `process(lecture)`."""
 
 import logging
+import os
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future
+from threading import Thread
 from typing import Callable
 
 import pika.exceptions
@@ -13,7 +15,16 @@ from app import db, rabbit
 MAX_RETRIES = 3  # so a failing file is tried 4 times in total
 RECONNECT_SECONDS = 5
 
+# RabbitMQ takes a message back if it is not acked in time, and does NOT count that as a
+# failed delivery: a job that is always too slow would go round forever. So our own time
+# limit has to end the job first. This margin leaves time to record that and ack.
+ACK_MARGIN_MINUTES = 5
+
 log = logging.getLogger("worker")
+
+
+class TimeLimitExceeded(Exception):
+    pass
 
 
 def keep_consuming(consume: Callable) -> None:
@@ -41,26 +52,46 @@ def keep_consuming(consume: Callable) -> None:
         time.sleep(RECONNECT_SECONDS)
 
 
-def run(stage: str, process: Callable[[dict], None]) -> None:
+def run(stage: str, process: Callable[[dict], Callable | None], time_limit_minutes: float) -> None:
+    """Consume a stage's queue forever.
+
+    process(lecture) does the slow work. It may return a function save(conn), which is
+    then run in the same transaction that marks the stage done.
+    """
+    ack_timeout_ms = int((time_limit_minutes + ACK_MARGIN_MINUTES) * 60_000)
+
     def consume(connection, channel):
-        log.info("Waiting for %s jobs", stage)
-        for method, _, body in channel.consume(stage):
+        log.info("Waiting for %s jobs (time limit %s min, RabbitMQ ack timeout %s min)",
+                 stage, time_limit_minutes, ack_timeout_ms / 60_000)
+        messages = channel.consume(stage, arguments={"x-consumer-timeout": ack_timeout_ms})
+        for method, _, body in messages:
             try:
                 lecture_id = rabbit.parse(body)
             except ValueError as exc:
                 log.error("%s", exc)
                 channel.basic_reject(method.delivery_tag, requeue=False)  # to <stage>.dead
                 continue
-            handle(connection, channel, stage, process, lecture_id)
+            still_running = handle(connection, channel, stage, process, lecture_id,
+                                   time_limit_minutes)
             # Last on purpose. If anything above raised, the message is not acked and
             # RabbitMQ delivers it again.
             channel.basic_ack(method.delivery_tag)
+            if still_running:
+                # A thread cannot be stopped from outside, so end the whole process.
+                # Docker starts a fresh one.
+                log.error("Restarting to get rid of the job that ran over its time limit")
+                connection.close()
+                os._exit(1)
 
     keep_consuming(consume)
 
 
-def handle(connection, channel, stage: str, process: Callable, lecture_id) -> None:
-    """Handle one message. Returning normally means it is safe to ack."""
+def handle(connection, channel, stage: str, process: Callable, lecture_id,
+           time_limit_minutes: float) -> bool:
+    """Handle one message. Returning normally means it is safe to ack.
+
+    Returns True if process() ran over its time limit and is still running.
+    """
     position = rabbit.STAGES.index(stage)
     previous_stage = rabbit.STAGES[position - 1] if position > 0 else None
     next_stage = rabbit.STAGES[position + 1]
@@ -68,21 +99,22 @@ def handle(connection, channel, stage: str, process: Callable, lecture_id) -> No
     action, lecture = db.claim(lecture_id, stage, previous_stage)
     if action == "skip":
         log.info("%s: ignoring duplicate or late %s message", lecture_id, stage)
-        return
+        return False
 
     if action == "work":
         log.info("%s: %s attempt %s", lecture_id, stage, lecture["attempts"])
         try:
-            _run_with_heartbeats(connection, process, lecture)
-        except pika.exceptions.AMQPError:
-            raise  # we lost the broker, the file is not to blame
+            save = _run_with_heartbeats(connection, process, lecture, time_limit_minutes)
+            # 1. Save the result.
+            finished = db.finish_stage(lecture_id, stage, save)
+        except psycopg.OperationalError:
+            raise  # we lost Postgres, the file is not to blame
         except Exception as exc:
             _retry_or_fail(channel, stage, lecture, exc)
-            return
-        # 1. Save the result.
-        if not db.finish_stage(lecture_id, stage):
+            return isinstance(exc, TimeLimitExceeded)
+        if not finished:
             log.info("%s: job changed while we worked on it, dropping our result", lecture_id)
-            return
+            return False
     else:
         log.info("%s: %s already finished, only publishing the next stage", lecture_id, stage)
 
@@ -90,18 +122,38 @@ def handle(connection, channel, stage: str, process: Callable, lecture_id) -> No
     rabbit.send(channel, next_stage, lecture_id)
     db.advance(lecture_id, stage, next_stage)
     log.info("%s: %s done, queued for %s", lecture_id, stage, next_stage)
+    return False
 
 
-def _run_with_heartbeats(connection, process: Callable, lecture: dict) -> None:
+def _run_with_heartbeats(connection, process: Callable, lecture: dict, time_limit_minutes: float):
     """Run process() in a thread while this thread answers RabbitMQ's heartbeats.
 
     Otherwise RabbitMQ would think the worker died during a long file.
     """
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        future = pool.submit(process, lecture)
-        while not future.done():
-            connection.process_data_events(time_limit=0.5)
-        future.result()  # re-raises an error from process()
+    future = Future()
+
+    def work():
+        try:
+            future.set_result(process(lecture))
+        except BaseException as exc:
+            future.set_exception(exc)
+
+    deadline = time.monotonic() + time_limit_minutes * 60
+    Thread(target=work, daemon=True).start()
+    while not future.done():
+        if time.monotonic() > deadline:
+            raise TimeLimitExceeded(f"took longer than the {time_limit_minutes} minute limit")
+        if connection.is_open:
+            try:
+                connection.process_data_events(time_limit=0.5)
+            except pika.exceptions.AMQPError as exc:
+                # Finish anyway: the result gets saved, publishing then fails, and the
+                # redelivered message only has to publish.
+                log.warning("%s: lost RabbitMQ, finishing the work first: %s",
+                            lecture["id"], type(exc).__name__)
+        else:
+            time.sleep(0.5)
+    return future.result()  # re-raises an error from process()
 
 
 def _retry_or_fail(channel, stage: str, lecture: dict, exc: Exception) -> None:

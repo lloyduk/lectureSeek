@@ -5,7 +5,9 @@ name: lectureseek
 # free tier only publishes "latest", so it is pinned by digest instead of a tag.
 
 x-backend: &backend
-  build: ./backend
+  build:
+    context: ./backend
+    target: app
   # A tiny init as PID 1, so "docker compose stop" ends Python at once.
   init: true
   env_file: .env
@@ -69,6 +71,13 @@ services:
   audio-worker:
     <<: *backend
     command: ["python", "-m", "app.audio"]
+
+  transcribe-worker:
+    <<: *backend
+    build:
+      context: ./backend
+      target: transcribe
+    command: ["python", "-m", "app.transcribe"]
 
   # Separate from the workers: it must survive the files that kill them.
   deadletter:

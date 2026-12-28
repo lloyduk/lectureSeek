@@ -6,7 +6,8 @@ from pathlib import Path
 
 from app import storage, worker
 
-FFMPEG_TIMEOUT_SECONDS = 20 * 60  # below RabbitMQ's 30-minute limit for an un-acked message
+FFMPEG_TIMEOUT_SECONDS = 20 * 60
+TIME_LIMIT_MINUTES = 25  # ffmpeg plus download and upload
 
 
 def audio_key(lecture_id) -> str:
@@ -41,4 +42,4 @@ def convert(source: Path, result: Path) -> None:
 
 
 if __name__ == "__main__":
-    worker.run("audio", process)
+    worker.run("audio", process, TIME_LIMIT_MINUTES)

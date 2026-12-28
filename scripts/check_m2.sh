@@ -4,52 +4,8 @@
 # Crashes are real: tests/crash_worker.py runs the normal worker and SIGKILLs it at a
 # chosen moment. The normal audio-worker is stopped meanwhile so it cannot step in.
 set -euo pipefail
+source "$(dirname "$0")/common.sh"
 
-API=http://127.0.0.1:8000
-TMP=$(mktemp -d)
-trap 'rm -rf "$TMP"; docker compose start audio-worker' EXIT
-# On Git Bash, use a C:/... path: Windows curl cannot read /tmp/... in "file=@path".
-if command -v cygpath >/dev/null; then TMP=$(cygpath -m "$TMP"); fi
-
-fail() { echo "FAIL: $*"; exit 1; }
-in_api() { docker compose exec -T api python -c "$@" | tr -d '\r'; }
-
-# upload FILE TYPE -> prints the lecture id
-upload() {
-  curl -sf -F "file=@$1;type=$2" "$API/lectures" | grep -o '"id":"[^"]*"' | cut -d'"' -f4
-}
-# Live count from the queue itself.
-count() {
-  in_api 'import sys
-from app import rabbit
-with rabbit.connect() as c:
-    print(c.channel().queue_declare(sys.argv[1], passive=True).method.message_count)' "$1"
-}
-send_message() {
-  in_api 'import sys, uuid
-from app import rabbit
-rabbit.publish(sys.argv[1], uuid.UUID(sys.argv[2]))' "$1" "$2"
-}
-# When the converted audio was written: changes if the work is redone.
-audio_written_at() {
-  in_api 'import sys
-from app import storage, config
-from app.audio import audio_key
-print(storage.client.stat_object(config.MINIO_BUCKET, audio_key(sys.argv[1])).last_modified)' "$1"
-}
-job() { curl -sf "$API/lectures/$1"; }
-# wait_for ID STAGE STATUS SECONDS: poll the job, printing every change with a timestamp.
-wait_for() {
-  local start=$SECONDS now="" last=""
-  while (( SECONDS - start <= $4 )); do
-    now=$(job "$1" | grep -oE '"(stage|status)":"[^"]*"|"attempts":[0-9]+' | tr '\n' ' ')
-    [ "$now" = "$last" ] || echo "  +$(( SECONDS - start ))s  $now"
-    last=$now
-    [[ $now == *"\"stage\":\"$2\" \"status\":\"$3\""* ]] && return 0
-    sleep 0.5
-  done
-  fail "job $1 did not reach $2/$3 within $4s"
-}
 crash_worker() {
   local code=0
   docker compose run --rm -T --no-deps audio-worker python -m tests.crash_worker "$1" 2>&1 \
@@ -59,14 +15,10 @@ crash_worker() {
 }
 
 echo "== Setup: wait for the API and for the worker to clear any older jobs"
-for _ in $(seq 1 60); do curl -sf -m 2 "$API/health" >/dev/null && break; sleep 1; done
+wait_for_api
 docker compose start audio-worker 2>/dev/null
-for _ in $(seq 1 30); do
-  LEFT=$(( $(count audio) + $(count audio.retry) ))
-  [ "$LEFT" = 0 ] && break
-  sleep 1
-done
-[ "$LEFT" = 0 ] || fail "older audio jobs did not finish"
+wait_until_empty audio audio.retry
+docker compose stop transcribe-worker 2>/dev/null  # so we can count what reaches its queue
 docker compose exec -T audio-worker sh -c 'ffmpeg -v error -f lavfi -i testsrc=duration=2 \
   -f lavfi -i sine=duration=2:sample_rate=44100 -ac 2 -shortest /tmp/v.mp4 && cat /tmp/v.mp4' > "$TMP/valid.mp4"
 yes "this is not audio" | head -c 20000 > "$TMP/corrupt.mp3" || true

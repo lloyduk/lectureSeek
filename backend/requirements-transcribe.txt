@@ -1,0 +1,7 @@
+faster-whisper==1.2.1
+ctranslate2==4.9.5
+# faster-whisper does not cap these. av 19 breaks it (removed "metadata_errors").
+av==18.1.1
+onnxruntime==1.32.0
+tokenizers==0.23.3
+numpy==2.5.5

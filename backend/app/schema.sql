@@ -19,3 +19,15 @@ CREATE TABLE IF NOT EXISTS lectures (
     created_at   timestamptz NOT NULL DEFAULT now(),
     updated_at   timestamptz NOT NULL DEFAULT now()
 );
+
+-- How much of the audio the transcribe stage has covered.
+ALTER TABLE lectures ADD COLUMN IF NOT EXISTS transcribed_percent smallint NOT NULL DEFAULT 0;
+
+CREATE TABLE IF NOT EXISTS segments (
+    lecture_id    uuid             NOT NULL REFERENCES lectures (id) ON DELETE CASCADE,
+    position      integer          NOT NULL,  -- 0, 1, 2, ... in spoken order
+    start_seconds double precision NOT NULL,
+    end_seconds   double precision NOT NULL,
+    text          text             NOT NULL,
+    PRIMARY KEY (lecture_id, position)
+);

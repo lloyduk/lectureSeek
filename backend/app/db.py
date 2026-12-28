@@ -2,6 +2,7 @@
 
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Callable
 from uuid import UUID
 
 from psycopg.rows import dict_row
@@ -54,7 +55,8 @@ def get_lecture(lecture_id: UUID) -> dict | None:
     with connection() as conn:
         return conn.execute(
             """
-            SELECT id, filename, stage, status, attempts, error, created_at, updated_at
+            SELECT id, filename, stage, status, attempts, transcribed_percent, error,
+                   created_at, updated_at
             FROM lectures WHERE id = %s
             """,
             (lecture_id,),
@@ -117,8 +119,25 @@ def _update_if(lecture_id: UUID, stage: str, status: str, changes: str, params: 
         return cursor.rowcount == 1
 
 
-def finish_stage(lecture_id: UUID, stage: str) -> bool:
-    return _update_if(lecture_id, stage, "processing", "status = 'done', error = NULL")
+def finish_stage(lecture_id: UUID, stage: str, save: Callable | None = None) -> bool:
+    """Mark the stage done and store its result (`save(conn)`) in the same transaction.
+
+    Either both happen or neither. The UPDATE comes first and locks the row, so if the job
+    has moved on, `save` never runs and a late duplicate cannot overwrite the result.
+    """
+    with connection() as conn:
+        cursor = conn.execute(
+            """
+            UPDATE lectures SET status = 'done', error = NULL, updated_at = now()
+            WHERE id = %s AND stage = %s AND status = 'processing'
+            """,
+            (lecture_id, stage),
+        )
+        if cursor.rowcount == 0:
+            return False
+        if save is not None:
+            save(conn)
+        return True
 
 
 def advance(lecture_id: UUID, stage: str, next_stage: str) -> bool:
@@ -141,3 +160,21 @@ def fail_stage(lecture_id: UUID, stage: str, error: str) -> bool:
             (error, lecture_id, stage),
         )
         return cursor.rowcount == 1
+
+
+def set_progress(lecture_id: UUID, percent: int) -> None:
+    _update_if(lecture_id, "transcribe", "processing", "transcribed_percent = %s", (percent,))
+
+
+def replace_segments(conn, lecture_id: UUID, segments: list[tuple[float, float, str]]) -> None:
+    """Swap in a new transcript. Runs inside finish_stage's transaction."""
+    conn.execute("DELETE FROM segments WHERE lecture_id = %s", (lecture_id,))
+    with conn.cursor() as cursor:
+        cursor.executemany(
+            """
+            INSERT INTO segments (lecture_id, position, start_seconds, end_seconds, text)
+            VALUES (%s, %s, %s, %s, %s)
+            """,
+            [(lecture_id, position, *segment) for position, segment in enumerate(segments)],
+        )
+    conn.execute("UPDATE lectures SET transcribed_percent = 100 WHERE id = %s", (lecture_id,))
