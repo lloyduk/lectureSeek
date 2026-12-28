@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs one long file through the pipeline and prints what was measured. Nothing else heavy
 # should be running on the computer. Run from the repo root:
-#   bash scripts/download_sample.sh && bash scripts/benchmark.sh
+#   bash scripts/download_samples.sh && bash scripts/benchmark.sh [FILE]
 set -euo pipefail
 source "$(dirname "$0")/common.sh"
 
@@ -11,19 +11,20 @@ wait_until_empty audio audio.retry transcribe transcribe.retry
 # Memory peaks are counted since the process started, so start a fresh one.
 docker compose restart transcribe-worker 2>/dev/null
 
-ID=$(upload samples/lecture.mp3 audio/mpeg)
+cp "${1:-samples/engineering.mp3}" "$TMP/benchmark.mp3"  # its own name, so it is easy to tell apart
+ID=$(upload "$TMP/benchmark.mp3" audio/mpeg)
 echo "lecture $ID"
 LAST=""
 while true; do
   NOW=$(job "$ID" | grep -oE '"(stage|status)":"[^"]*"|"(attempts|transcribed_percent)":[0-9]+' | tr '\n' ' ')
   [ "$NOW" = "$LAST" ] || echo "$(date +%T)  $NOW"
   LAST=$NOW
-  case $NOW in *'"failed"'*) fail "the job failed" ;; *'"stage":"index"'*) break ;; esac
+  case $NOW in *'"failed"'*) fail "the job failed" ;; *'"stage":"done"'*) break ;; esac
   sleep 5
 done
 
 echo; echo "== Worker logs"
-docker compose logs --no-log-prefix audio-worker transcribe-worker | grep "$ID"
+docker compose logs --no-log-prefix audio-worker transcribe-worker index-worker | grep "$ID"
 echo; echo "== Measured"
 docker compose exec -T transcribe-worker python -c '
 import glob, os
@@ -43,3 +44,4 @@ docker compose exec -T postgres sh -c 'psql -q -U "$POSTGRES_USER" -d "$POSTGRES
   SELECT count(*) AS segments, min(start_seconds) AS first_start, max(end_seconds) AS last_end,
          sum(array_length(regexp_split_to_array(text, '\s+'), 1)) AS words
   FROM segments WHERE lecture_id = '$ID'"
+delete_test_jobs

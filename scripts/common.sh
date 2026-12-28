@@ -1,19 +1,34 @@
-# Helpers shared by check_m2.sh, check_m3.sh and benchmark.sh. Source it, do not run it.
+# Helpers shared by the check scripts and benchmark.sh. Source it, do not run it.
 
 API=http://127.0.0.1:8000
 TMP=$(mktemp -d)
 # Whatever happens, leave the workers running and the temp folder gone.
-trap 'rm -rf "$TMP"; docker compose start audio-worker transcribe-worker 2>/dev/null' EXIT
+trap 'rm -rf "$TMP"; docker compose start audio-worker transcribe-worker index-worker 2>/dev/null' EXIT
 # On Git Bash, use a C:/... path: Windows curl cannot read /tmp/... in "file=@path".
 if command -v cygpath >/dev/null; then TMP=$(cygpath -m "$TMP"); fi
 
 fail() { echo "FAIL: $*"; exit 1; }
 in_api() { docker compose exec -T api python -c "$@" | tr -d '\r'; }
 
-# upload FILE TYPE -> prints the lecture id
+# upload FILE TYPE -> prints the lecture id (and remembers it for delete_test_jobs)
 upload() {
-  curl -sf -F "file=@$1;type=$2" "$API/lectures" | grep -o '"id":"[^"]*"' | cut -d'"' -f4
+  curl -sf -F "file=@$1;type=$2" "$API/lectures" | grep -o '"id":"[^"]*"' | cut -d'"' -f4 | tee -a "$TMP/ids"
 }
+# Remove the jobs this script created, so they do not show up in search results.
+delete_test_jobs() {
+  in_api 'import sys
+from app import db, storage, config
+ids = sys.argv[1:]
+with db.connection() as conn:
+    conn.execute("DELETE FROM lectures WHERE id = ANY(%s::uuid[])", (ids,))
+for i in ids:
+    for o in storage.client.list_objects(config.MINIO_BUCKET, prefix=f"lectures/{i}/", recursive=True):
+        storage.client.remove_object(config.MINIO_BUCKET, o.object_name)
+print("test jobs deleted:", len(ids))' $(cat "$TMP/ids")
+  : > "$TMP/ids"
+}
+sql() { docker compose exec -T postgres sh -c 'psql -q -U "$POSTGRES_USER" -d "$POSTGRES_DB" '"${2:-}" <<< "$1" | tr -d '\r'; }
+logs() { docker compose logs --no-log-prefix "$1" | grep "$2" || true; }
 # Live count from the queue itself.
 count() {
   in_api 'import sys

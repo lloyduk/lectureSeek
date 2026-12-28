@@ -106,4 +106,5 @@ echo "took ${TOOK}s (three 10s delays)"
 echo "the job from test 3 also ran to its end:"
 wait_for "$REFUSED" audio failed 30
 echo
+delete_test_jobs
 echo "ALL MILESTONE 2 CHECKS PASSED"

@@ -1,0 +1,25 @@
+# Questions for scripts/evaluate_search.py. Run:  docker compose run --rm --build evaluate
+#
+# Copy a [[question]] block for each question:
+#   question  what somebody would type into the search box
+#   lecture   the filename exactly as it was uploaded
+#   start     where the answer begins, as minutes:seconds or hours:minutes:seconds
+#   end       where the answer ends
+#
+# A result counts as right if it comes from that lecture and overlaps start-end.
+# Tip: write the question in your own words instead of copying the lecturer's. Copied words
+# make keyword search look better than it would be for a real user.
+
+# These two are only examples. Replace them with your own.
+
+[[question]]
+question = "Why is a much bigger popcorn only slightly more expensive?"
+lecture = "engineering.mp3"
+start = "13:42"
+end = "14:10"
+
+[[question]]
+question = "Where do the materials in a pair of jeans come from?"
+lecture = "history.mp3"
+start = "1:20"
+end = "1:48"

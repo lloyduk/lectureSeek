@@ -94,7 +94,7 @@ def handle(connection, channel, stage: str, process: Callable, lecture_id,
     """
     position = rabbit.STAGES.index(stage)
     previous_stage = rabbit.STAGES[position - 1] if position > 0 else None
-    next_stage = rabbit.STAGES[position + 1]
+    is_last = position == len(rabbit.STAGES) - 1
 
     action, lecture = db.claim(lecture_id, stage, previous_stage)
     if action == "skip":
@@ -106,7 +106,7 @@ def handle(connection, channel, stage: str, process: Callable, lecture_id,
         try:
             save = _run_with_heartbeats(connection, process, lecture, time_limit_minutes)
             # 1. Save the result.
-            finished = db.finish_stage(lecture_id, stage, save)
+            finished = db.finish_stage(lecture_id, stage, save, is_last)
         except psycopg.OperationalError:
             raise  # we lost Postgres, the file is not to blame
         except Exception as exc:
@@ -118,6 +118,11 @@ def handle(connection, channel, stage: str, process: Callable, lecture_id,
     else:
         log.info("%s: %s already finished, only publishing the next stage", lecture_id, stage)
 
+    if is_last:
+        log.info("%s: %s done, job complete", lecture_id, stage)
+        return False
+
+    next_stage = rabbit.STAGES[position + 1]
     # 2. Publish the next stage and wait for the confirm. 3. The caller acks.
     rabbit.send(channel, next_stage, lecture_id)
     db.advance(lecture_id, stage, next_stage)

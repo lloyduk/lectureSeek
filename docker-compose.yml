@@ -64,6 +64,9 @@ services:
 
   api:
     <<: *backend
+    build:
+      context: ./backend
+      target: search
     command: ["uvicorn", "app.api:app", "--host", "0.0.0.0", "--port", "8000"]
     ports:
       - "127.0.0.1:8000:8000"
@@ -79,10 +82,31 @@ services:
       target: transcribe
     command: ["python", "-m", "app.transcribe"]
 
+  index-worker:
+    <<: *backend
+    build:
+      context: ./backend
+      target: search
+    command: ["python", "-m", "app.index"]
+
   # Separate from the workers: it must survive the files that kill them.
   deadletter:
     <<: *backend
     command: ["python", "-m", "app.deadletter"]
+
+  # Not started by "up". Run it with: docker compose run --rm --build evaluate
+  evaluate:
+    <<: *backend
+    build:
+      context: ./backend
+      target: search
+    profiles: ["tools"]
+    environment:
+      PYTHONPATH: /app
+    volumes:
+      - ./scripts:/app/scripts:ro
+      - ./evaluation:/app/evaluation:ro
+    command: ["python", "scripts/evaluate_search.py"]
 
 volumes:
   pgdata:

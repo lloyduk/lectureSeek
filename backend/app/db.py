@@ -119,8 +119,9 @@ def _update_if(lecture_id: UUID, stage: str, status: str, changes: str, params: 
         return cursor.rowcount == 1
 
 
-def finish_stage(lecture_id: UUID, stage: str, save: Callable | None = None) -> bool:
-    """Mark the stage done and store its result (`save(conn)`) in the same transaction.
+def finish_stage(lecture_id: UUID, stage: str, save: Callable | None, is_last: bool) -> bool:
+    """Mark the stage done (or the whole job, after the last stage) and store its result
+    (`save(conn)`) in the same transaction.
 
     Either both happen or neither. The UPDATE comes first and locks the row, so if the job
     has moved on, `save` never runs and a late duplicate cannot overwrite the result.
@@ -128,10 +129,10 @@ def finish_stage(lecture_id: UUID, stage: str, save: Callable | None = None) -> 
     with connection() as conn:
         cursor = conn.execute(
             """
-            UPDATE lectures SET status = 'done', error = NULL, updated_at = now()
+            UPDATE lectures SET stage = %s, status = 'done', error = NULL, updated_at = now()
             WHERE id = %s AND stage = %s AND status = 'processing'
             """,
-            (lecture_id, stage),
+            ("done" if is_last else stage, lecture_id, stage),
         )
         if cursor.rowcount == 0:
             return False
@@ -178,3 +179,42 @@ def replace_segments(conn, lecture_id: UUID, segments: list[tuple[float, float, 
             [(lecture_id, position, *segment) for position, segment in enumerate(segments)],
         )
     conn.execute("UPDATE lectures SET transcribed_percent = 100 WHERE id = %s", (lecture_id,))
+
+
+def get_segments(lecture_id: UUID) -> list[tuple[float, float, str]]:
+    with connection() as conn:
+        rows = conn.execute(
+            "SELECT start_seconds, end_seconds, text FROM segments WHERE lecture_id = %s "
+            "ORDER BY position", (lecture_id,)
+        ).fetchall()
+    return [(row["start_seconds"], row["end_seconds"], row["text"]) for row in rows]
+
+
+def replace_chunks(conn, lecture_id: UUID, chunks: list, vectors: list[str]) -> None:
+    """Swap in new chunks. Runs inside finish_stage's transaction."""
+    conn.execute("DELETE FROM chunks WHERE lecture_id = %s", (lecture_id,))
+    with conn.cursor() as cursor:
+        cursor.executemany(
+            """
+            INSERT INTO chunks (lecture_id, position, start_seconds, end_seconds, text, embedding)
+            VALUES (%s, %s, %s, %s, %s, %s::vector)
+            """,
+            [(lecture_id, position, *chunk, vector)
+             for position, (chunk, vector) in enumerate(zip(chunks, vectors, strict=True))],
+        )
+
+
+def search_chunks(query_vector: str, lecture_id: UUID | None, limit: int) -> list[dict]:
+    """The chunks closest in meaning. Score is cosine similarity: higher is better, 1 is the most."""
+    with connection() as conn:
+        return conn.execute(
+            """
+            SELECT c.lecture_id, l.filename, c.start_seconds, c.end_seconds, c.text,
+                   1 - (c.embedding <=> %(vector)s::vector) AS score
+            FROM chunks c JOIN lectures l ON l.id = c.lecture_id
+            WHERE %(lecture)s::uuid IS NULL OR c.lecture_id = %(lecture)s::uuid
+            ORDER BY c.embedding <=> %(vector)s::vector
+            LIMIT %(limit)s
+            """,
+            {"vector": query_vector, "lecture": lecture_id, "limit": limit},
+        ).fetchall()

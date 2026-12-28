@@ -1,13 +1,11 @@
 #!/usr/bin/env bash
 # Milestone 3 check against the real containers and real speech (about 2-3 minutes, most of
 # it transcribing the same 90-second clip three times). Run from the repo root:
-#   bash scripts/download_sample.sh
+#   bash scripts/download_samples.sh
 #   docker compose up -d --build && bash scripts/check_m3.sh
 set -euo pipefail
 source "$(dirname "$0")/common.sh"
 
-logs() { docker compose logs --no-log-prefix "$1" | grep "$2" || true; }
-sql() { docker compose exec -T postgres sh -c 'psql -q -U "$POSTGRES_USER" -d "$POSTGRES_DB" '"${2:-}" <<< "$1" | tr -d '\r'; }
 # One line that identifies a transcript: number of segments, plus a hash of all of them.
 transcript() {
   sql "SELECT count(*) || ' segments, md5 ' || md5(coalesce(string_agg(
@@ -24,12 +22,13 @@ wait_for_progress() {  # ID MINIMUM
 }
 
 echo "== Setup"
-[ -f samples/lecture.mp3 ] || fail "run scripts/download_sample.sh first"
+[ -f samples/engineering.mp3 ] || fail "run scripts/download_samples.sh first"
 wait_for_api
 docker compose start audio-worker transcribe-worker 2>/dev/null
 wait_until_empty audio audio.retry transcribe transcribe.retry
+docker compose stop index-worker 2>/dev/null  # so we can count what reaches its queue
 docker compose exec -T audio-worker sh -c 'cat > /tmp/l.mp3 && ffmpeg -nostdin -v error -y -ss 600 -t 90 \
-  -i /tmp/l.mp3 -c copy /tmp/clip.mp3 && cat /tmp/clip.mp3; rm /tmp/l.mp3' < samples/lecture.mp3 > "$TMP/clip.mp3"
+  -i /tmp/l.mp3 -c copy /tmp/clip.mp3 && cat /tmp/clip.mp3; rm /tmp/l.mp3' < samples/engineering.mp3 > "$TMP/clip.mp3"
 docker compose exec -T audio-worker ffmpeg -nostdin -v error -f lavfi -i anullsrc=r=16000:cl=mono \
   -t 20 -f wav - > "$TMP/silence.wav"
 ls -l "$TMP"
@@ -144,4 +143,5 @@ job "$BROKEN" | tee "$TMP/job"; echo
 grep -q '"attempts":4' "$TMP/job" && grep -q 'transcribe failed after 4 attempts' "$TMP/job" || fail "wrong ending"
 
 echo
+delete_test_jobs
 echo "ALL MILESTONE 3 CHECKS PASSED"

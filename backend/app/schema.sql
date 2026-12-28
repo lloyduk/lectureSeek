@@ -31,3 +31,17 @@ CREATE TABLE IF NOT EXISTS segments (
     text          text             NOT NULL,
     PRIMARY KEY (lecture_id, position)
 );
+
+CREATE EXTENSION IF NOT EXISTS vector;
+
+-- What search looks through. No index on embedding: Postgres compares the query with every
+-- chunk, which is exact and fast enough (measured in docs/benchmarks.md).
+CREATE TABLE IF NOT EXISTS chunks (
+    lecture_id    uuid             NOT NULL REFERENCES lectures (id) ON DELETE CASCADE,
+    position      integer          NOT NULL,
+    start_seconds double precision NOT NULL,
+    end_seconds   double precision NOT NULL,
+    text          text             NOT NULL,
+    embedding     vector(384)      NOT NULL,  -- the size bge-small-en-v1.5 produces
+    PRIMARY KEY (lecture_id, position)
+);

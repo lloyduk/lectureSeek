@@ -5,9 +5,9 @@ import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Response, UploadFile
+from fastapi import FastAPI, HTTPException, Query, Response, UploadFile
 
-from app import db, rabbit, storage
+from app import db, embeddings, rabbit, storage
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("api")
@@ -17,6 +17,7 @@ log = logging.getLogger("api")
 async def lifespan(app: FastAPI):
     db.init_schema()
     storage.ensure_bucket()
+    embeddings.embed_query("warm up")  # load the model now, not during the first search
     yield
 
 
@@ -71,3 +72,17 @@ def get_lecture(lecture_id: uuid.UUID):
     if lecture is None:
         raise HTTPException(404, "Lecture not found.")
     return lecture
+
+
+@app.get("/search")
+def search(
+    q: str = Query("", max_length=500),
+    lecture: uuid.UUID | None = None,
+    limit: int = Query(5, ge=1, le=50),
+):
+    q = q.strip()
+    if not q:
+        raise HTTPException(400, "Type something to search for, for example /search?q=interest+rates")
+    if lecture is not None and db.get_lecture(lecture) is None:
+        raise HTTPException(404, "Lecture not found.")
+    return {"query": q, "results": db.search_chunks(embeddings.embed_query(q), lecture, limit)}
