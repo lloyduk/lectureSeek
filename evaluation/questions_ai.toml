@@ -1,0 +1,127 @@
+# 20 AI-WRITTEN questions for scripts/evaluate_search.py. Do not edit.
+#
+# Written on 2026-12-28 by a separate Claude process that was given only the two transcripts
+# and these instructions: spread the questions over each recording, and phrase them like a
+# student who remembers the idea but not the speaker's words. It had no tools and no access to
+# this project, the search code or any earlier results. Committed before any search was run on
+# them. Same format as questions.toml.
+
+[[question]]
+question = "Do we actually have to pay for the econ textbook, or is it covered somehow?"
+lecture = "engineering.mp3"
+start = "3:54"
+end = "4:22"
+
+[[question]]
+question = "When the class was surveyed on how much they already knew about the money side of engineering, what answer came up most often?"
+lecture = "engineering.mp3"
+start = "5:43"
+end = "6:09"
+
+[[question]]
+question = "Where does most of Iceland's electricity end up being used?"
+lecture = "engineering.mp3"
+start = "11:01"
+end = "11:19"
+
+[[question]]
+question = "In the football tickets example, if you've already paid but a friend offers you something better that night, should the money you spent affect your choice?"
+lecture = "engineering.mp3"
+start = "16:25"
+end = "16:57"
+
+[[question]]
+question = "How is the rise in prices of everyday groceries and stuff measured in the US?"
+lecture = "engineering.mp3"
+start = "21:54"
+end = "22:33"
+
+[[question]]
+question = "someone asked if gas prices caused road building costs to jump in the 2000s - what other reasons did he give?"
+lecture = "engineering.mp3"
+start = "27:48"
+end = "28:45"
+
+[[question]]
+question = "What's the category of project risk for things you couldn't even have imagined beforehand?"
+lecture = "engineering.mp3"
+start = "31:08"
+end = "31:27"
+
+[[question]]
+question = "Why do lottery winners usually pick the one-time payout even though it adds up to less?"
+lecture = "engineering.mp3"
+start = "36:15"
+end = "36:50"
+
+[[question]]
+question = "If a credit card charges 1% every month, what yearly rate do you get when you just add the months up, ignoring compounding?"
+lecture = "engineering.mp3"
+start = "40:16"
+end = "40:49"
+
+[[question]]
+question = "the short-term cash advance example - what did the real yearly rate come out to?"
+lecture = "engineering.mp3"
+start = "47:14"
+end = "47:47"
+
+[[question]]
+question = "In his example of where the parts of his pants come from, which country put them together?"
+lecture = "history.mp3"
+start = "1:53"
+end = "2:07"
+
+[[question]]
+question = "How did he compare the number of people working for the big package delivery companies to the military?"
+lecture = "history.mp3"
+start = "5:35"
+end = "6:01"
+
+[[question]]
+question = "According to that polling company's worldwide survey, what fraction of workers feel they don't have enough work?"
+lecture = "history.mp3"
+start = "10:52"
+end = "11:38"
+
+[[question]]
+question = "the Swedish union leader story - how far had membership dropped?"
+lecture = "history.mp3"
+start = "17:06"
+end = "17:24"
+
+[[question]]
+question = "In the first director's car comparison, which group was supposed to be the brakes?"
+lecture = "history.mp3"
+start = "22:29"
+end = "22:44"
+
+[[question]]
+question = "Has the ILO ever actually penalized a country for ignoring the rules it signed up to?"
+lecture = "history.mp3"
+start = "26:42"
+end = "27:08"
+
+[[question]]
+question = "Where did the organization relocate to during WWII, and why?"
+lecture = "history.mp3"
+start = "30:51"
+end = "31:21"
+
+[[question]]
+question = "When did the US finally join, and why was it reluctant?"
+lecture = "history.mp3"
+start = "32:43"
+end = "33:03"
+
+[[question]]
+question = "That late-1990s statement that said only a handful of all the conventions really matter - how many did it pick out?"
+lecture = "history.mp3"
+start = "37:53"
+end = "38:25"
+
+[[question]]
+question = "How much of the ILO's budget now comes from paid advisory work, and who controls that money?"
+lecture = "history.mp3"
+start = "42:27"
+end = "42:56"

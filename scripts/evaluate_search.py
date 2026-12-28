@@ -2,8 +2,8 @@
 
 Run from the repo root:   docker compose run --rm --build evaluate
 
-Reads evaluation/questions.toml. A result counts as right if it comes from the expected
-lecture and overlaps the expected time range.
+A result counts as right if it comes from the expected lecture and overlaps the expected time
+range. The question sets are reported separately and never added together.
 """
 
 import statistics
@@ -13,14 +13,15 @@ import tomllib
 
 from app import db, search
 
-QUESTIONS_FILE = "evaluation/questions.toml"
+# Hybrid search was added because of how the owner's questions turned out, so those cannot
+# judge it fairly. The AI-written ones were committed before any search was run on them.
+QUESTION_SETS = {
+    "evaluation/questions.toml": "Written by the project owner (these led to hybrid search)",
+    "evaluation/questions_ai.toml": "AI-WRITTEN, from the transcripts only",
+}
 SEARCHES = {"semantic": search.semantic, "keyword": search.keyword, "hybrid": search.hybrid}
 TOP = 5
 REPEATS = 20  # each question is timed this many times
-
-# Hybrid search was added because of how the first 7 questions turned out, so they cannot
-# judge it fairly. Questions after them were written before anyone saw hybrid results.
-FIRST_SET = 7
 
 
 def seconds(text: str) -> int:
@@ -35,8 +36,8 @@ def clock(value: float) -> str:
     return f"{int(value) // 60}:{int(value) % 60:02d}"
 
 
-def load_questions() -> list[dict]:
-    with open(QUESTIONS_FILE, "rb") as file:
+def load_questions(path: str) -> list[dict]:
+    with open(path, "rb") as file:
         questions = tomllib.load(file).get("question", [])
     with db.connection() as conn:
         rows = conn.execute(
@@ -59,7 +60,7 @@ def load_questions() -> list[dict]:
         except (KeyError, ValueError, AttributeError) as exc:
             problems.append(f"question {number}: {type(exc).__name__}: {exc}")
     if problems:
-        sys.exit(f"Problems in {QUESTIONS_FILE}:\n  " + "\n  ".join(problems))
+        sys.exit(f"Problems in {path}:\n  " + "\n  ".join(problems))
     return questions
 
 
@@ -72,39 +73,39 @@ def rank_of_right_moment(results: list[dict], item: dict) -> int | None:
 
 
 def main() -> None:
-    questions = load_questions()
+    paths = sys.argv[1:] or list(QUESTION_SETS)
+    question_sets = {path: load_questions(path) for path in paths}  # report mistakes first
     search.semantic("warm up")  # loads the model and opens the database connection
-    rows = []  # one per question: {search name: (rank, times)}
-
-    for number, item in enumerate(questions, 1):
-        print(f"{number}. {item['question']}")
-        print(f"   expected: {item['lecture']} {clock(item['from'])}-{clock(item['to'])}")
-        row = {}
-        for name, run in SEARCHES.items():
-            times = []
-            for _ in range(REPEATS):
-                started = time.perf_counter()
-                results = run(item["question"], limit=TOP)
-                times.append((time.perf_counter() - started) * 1000)
-            rank = rank_of_right_moment(results, item)
-            row[name] = (rank, times)
-            first = (f"{results[0]['filename']} {clock(results[0]['start_seconds'])}"
-                     if results else "no results")
-            print(f"   {name:<9} right moment at rank: {rank or f'not in top {TOP}':<12} (first: {first})")
-        rows.append(row)
-
-    summarise(f"Questions 1-{FIRST_SET} (the ones that led to hybrid search)", rows[:FIRST_SET])
-    summarise(f"Questions {FIRST_SET + 1} and up (new)", rows[FIRST_SET:])
+    rows = {path: [ask(number, item) for number, item in enumerate(questions, 1)]
+            for path, questions in question_sets.items()}
+    for path in paths:
+        summarise(f"{QUESTION_SETS.get(path, path)}: {len(rows[path])} questions", rows[path])
     print("\nLatency: one search at a time, measured inside Python without HTTP. Semantic and hybrid "
           "include\nembedding the question.")
 
 
+def ask(number: int, item: dict) -> dict:
+    """Run one question through every search. Returns {search name: (rank, times)}."""
+    print(f"{number}. {item['question']}")
+    print(f"   expected: {item['lecture']} {clock(item['from'])}-{clock(item['to'])}")
+    row = {}
+    for name, run in SEARCHES.items():
+        times = []
+        for _ in range(REPEATS):
+            started = time.perf_counter()
+            results = run(item["question"], limit=TOP)
+            times.append((time.perf_counter() - started) * 1000)
+        rank = rank_of_right_moment(results, item)
+        row[name] = (rank, times)
+        first = (f"{results[0]['filename']} {clock(results[0]['start_seconds'])}"
+                 if results else "no results")
+        print(f"   {name:<9} right moment at rank: {rank or f'not in top {TOP}':<12} (first: {first})")
+    return row
+
+
 def summarise(title: str, rows: list[dict]) -> None:
     total = len(rows)
-    print(f"\n{title}: {total} question(s)")
-    if not rows:
-        print("  none in the file")
-        return
+    print(f"\n{title}")
     print(f"  {'':<10}{'top 1':>12}{f'top {TOP}':>13}{'median':>12}{'95th pct':>12}")
     for name in SEARCHES:
         ranks = [row[name][0] for row in rows]
@@ -115,7 +116,7 @@ def summarise(title: str, rows: list[dict]) -> None:
         print(f"  {name:<10}{f'{top1}/{total} ({top1 / total:.0%})':>12}"
               f"{f'{top5}/{total} ({top5 / total:.0%})':>13}"
               f"{statistics.median(times):>9.1f} ms{p95:>9.1f} ms")
-    if total < 20:
+    if total < 50:
         print(f"  {total} questions are too few to be sure: one question moves a result by {1 / total:.0%}.")
 
 
