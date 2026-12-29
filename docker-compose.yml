@@ -48,7 +48,9 @@ services:
     ports:
       - "127.0.0.1:${RABBITMQ_UI_PORT:-15672}:15672" # management UI
     healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      # Wait for RabbitMQ to create its cookie file. This check runs as root: if it came first on
+      # a new volume, it would create the file itself and RabbitMQ could not read it.
+      test: ["CMD-SHELL", "test -s /var/lib/rabbitmq/.erlang.cookie && rabbitmq-diagnostics -q check_port_connectivity"]
       interval: 5s
       timeout: 10s
       retries: 30
