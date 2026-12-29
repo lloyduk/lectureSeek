@@ -214,7 +214,7 @@ bash scripts/check_m4.sh           # unit tests, index crash test, search
 bash scripts/check_m5.sh           # the web page in Chrome
 ```
 
-Each takes between half a minute and three minutes. The exception is the first run of `check_m4.sh`: it
+Each takes between half a minute and three minutes, longer on a busy computer. The exception is the first run of `check_m4.sh`: it
 loads both sample lectures, which took about 20 minutes of transcription on the laptop above. Run it
 before `check_m5.sh`, which needs them. Each script ends with `ALL MILESTONE … CHECKS PASSED`.
 
