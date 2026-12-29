@@ -1,6 +1,8 @@
 # Helpers shared by the check scripts and benchmark.sh. Source it, do not run it.
 
-API=http://127.0.0.1:8000
+# Ask Compose for the address, because the port can be changed in .env.
+ADDRESS=$(docker compose port api 8000 2>/dev/null) || { echo "FAIL: start it first: docker compose up -d --build"; exit 1; }
+API=http://$ADDRESS
 TMP=$(mktemp -d)
 # Whatever happens, leave the workers running and the temp folder gone.
 trap 'rm -rf "$TMP"; docker compose start audio-worker transcribe-worker index-worker 2>/dev/null' EXIT

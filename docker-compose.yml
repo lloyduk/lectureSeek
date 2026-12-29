@@ -46,7 +46,7 @@ services:
     volumes:
       - rabbitdata:/var/lib/rabbitmq
     ports:
-      - "127.0.0.1:15672:15672" # management UI
+      - "127.0.0.1:${RABBITMQ_UI_PORT:-15672}:15672" # management UI
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
       interval: 5s
@@ -69,7 +69,7 @@ services:
       target: search
     command: ["uvicorn", "app.api:app", "--host", "0.0.0.0", "--port", "8000"]
     ports:
-      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:${API_PORT:-8000}:8000"
 
   audio-worker:
     <<: *backend
@@ -115,7 +115,7 @@ services:
     depends_on:
       - api
     ports:
-      - "127.0.0.1:3000:80"
+      - "127.0.0.1:${WEB_PORT:-3000}:80"
 
 volumes:
   pgdata:

@@ -8,7 +8,7 @@ export default defineConfig({
   workers: 3,
   fullyParallel: true,
   reporter: "list",
-  use: { baseURL: "http://127.0.0.1:3000", channel: "chrome", trace: "retain-on-failure" },
+  use: { baseURL: process.env.WEB_URL, channel: "chrome", trace: "retain-on-failure" },
   projects: [
     { name: "desktop", use: { viewport: { width: 1100, height: 900 } }, grepInvert: /@phone/ },
     { name: "phone", use: { ...devices["Pixel 7"], channel: "chrome" }, grep: /@phone/ },

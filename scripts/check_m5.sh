@@ -30,7 +30,8 @@ ls -l "$TMP"
 echo
 echo "== Range requests through the web server: compare with the whole file"
 ID=$(sql "SELECT id FROM lectures WHERE filename = 'engineering.mp3' AND stage = 'done'" -At)
-URL=http://127.0.0.1:3000/api/lectures/$ID/media
+WEB_URL=http://$(docker compose port web 80)
+URL=$WEB_URL/api/lectures/$ID/media
 curl -sf -o "$TMP/whole" "$URL"; SIZE=$(wc -c < "$TMP/whole"); echo "whole file: $SIZE bytes"
 range() {  # RANGE FIRST_BYTE LENGTH
   curl -s -D "$TMP/head" -o "$TMP/part" -H "Range: bytes=$1" "$URL"
@@ -48,7 +49,7 @@ echo
 echo "== Browser tests"
 cd frontend
 [ -d node_modules ] || npm ci --no-fund --no-audit
-CODE=0; TEST_FILES="$TMP" npx playwright test "$@" || CODE=$?
+CODE=0; WEB_URL="$WEB_URL" TEST_FILES="$TMP" npx playwright test "$@" || CODE=$?
 cd ..
 [ -s "$TMP/ids" ] && delete_test_jobs
 [ "$CODE" = 0 ] || fail "browser tests failed"

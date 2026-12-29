@@ -3,7 +3,7 @@ import { expect, type Page } from "@playwright/test";
 
 /** Test files made by scripts/check_m5.sh. */
 export const FILES = process.env.TEST_FILES!;
-export const SCREENSHOTS = "../docs/screenshots";
+export const SCREENSHOTS = "test-results/screenshots"; // the ones in docs/ were copied from here
 
 export async function searchFor(page: Page, query: string) {
   await page.getByLabel("What do you remember?").fill(query);
