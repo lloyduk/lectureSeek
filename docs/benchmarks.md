@@ -47,7 +47,7 @@ got more first places than hybrid on 20 new questions. It got fewer (7 against 1
 
 ### 20 AI-written questions (`evaluation/questions_ai.toml`)
 
-Run once, on 2026-12-28, after the questions were committed (`3ed0af0`).
+Run once, on 2026-12-28, after the questions were committed (`656ae69`).
 
 | | Right moment first | In the top 5 | Median time | 95th percentile |
 |---|---|---|---|---|
